@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Jarvis</title>
+<style>
+:root{--bg:#f2f6fa;--ink:#0d1b2a;--mute:#5b6b7c;--line:#cfd9e3;--cy:#0a8fb0;--am:#c77a10;--card:#fff;color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#08111d;--ink:#e6f1fa;--mute:#8aa0b5;--line:#1c2d41;--cy:#5ee6ff;--am:#ffb454;--card:#0f1c2c;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#08111d;--ink:#e6f1fa;--mute:#8aa0b5;--line:#1c2d41;--cy:#5ee6ff;--am:#ffb454;--card:#0f1c2c;color-scheme:dark}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 "Sora",system-ui,-apple-system,"Segoe UI",sans-serif;display:flex;flex-direction:column;max-width:560px;margin:0 auto}
+header{display:flex;align-items:center;justify-content:space-between;padding:14px 18px 0}
+h1{font-size:18px;font-weight:600;letter-spacing:.04em;margin:0}
+#mute{background:none;border:1px solid var(--line);color:var(--mute);border-radius:99px;padding:6px 12px;font:inherit;font-size:13px}
+#stage{display:flex;flex-direction:column;align-items:center;padding:18px 0 8px}
+#orb{width:132px;height:132px;border:0;border-radius:50%;background:radial-gradient(circle at 50% 50%,var(--cy) 0 14%,transparent 15%),repeating-radial-gradient(circle at 50% 50%,transparent 0 9px,color-mix(in srgb,var(--cy) 45%,transparent) 9px 10px);box-shadow:0 0 0 2px var(--cy),0 0 36px color-mix(in srgb,var(--cy) 40%,transparent);cursor:pointer;transition:transform .2s,box-shadow .3s}
+#orb:focus-visible{outline:3px solid var(--ink);outline-offset:4px}
+[data-state=listening] #orb{animation:pulse 1.1s ease-in-out infinite}
+[data-state=thinking] #orb{animation:spin 1.6s linear infinite}
+[data-state=speaking] #orb{box-shadow:0 0 0 2px var(--am),0 0 44px color-mix(in srgb,var(--am) 55%,transparent);animation:pulse .7s ease-in-out infinite}
+@keyframes pulse{50%{transform:scale(1.07)}}
+@keyframes spin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){#orb{animation:none!important}}
+#status{margin:14px 0 0;color:var(--mute);font-size:14px;min-height:21px}
+#log{flex:1;overflow-y:auto;padding:8px 18px;display:flex;flex-direction:column;gap:10px}
+.m{max-width:86%;padding:10px 14px;border-radius:16px;white-space:pre-wrap;word-wrap:break-word}
+.u{align-self:flex-end;background:var(--cy);color:#04141c;border-bottom-right-radius:4px}
+.j{align-self:flex-start;background:var(--card);border:1px solid var(--line);border-bottom-left-radius:4px}
+form{display:flex;gap:8px;padding:10px 18px 14px}
+input{flex:1;min-width:0;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:12px;padding:12px 14px;font:inherit}
+input:focus-visible,button:focus-visible{outline:2px solid var(--cy);outline-offset:2px}
+#send{background:var(--cy);color:#04141c;border:0;border-radius:12px;padding:0 18px;font:inherit;font-weight:600}
+</style>
+</head>
+<body data-state="idle">
+<header><h1>Jarvis</h1><button id="mute" type="button">Ovoz yoqilgan</button></header>
+<div id="stage"><button id="orb" type="button" aria-label="Gapirish"></button><p id="status">Gapirish uchun doiraga bosing</p></div>
+<div id="log" aria-live="polite"></div>
+<form id="f"><input id="t" placeholder="Yoki shu yerga yozing…" autocomplete="off"><button id="send" type="submit">Yuborish</button></form>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+let hist=[],sample=null,busy=false,voiceOn=true,rec=null,listening=false;
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+function setState(s,txt){document.body.dataset.state=s;if(txt!==undefined)$("status").textContent=txt}
+function add(cls,text){const d=document.createElement("div");d.className="m "+cls;d.textContent=text;$("log").appendChild(d);$("log").scrollTop=1e9;return d}
+function speak(text){
+  if(!voiceOn||!window.speechSynthesis){setState("idle","Tayyor");return}
+  try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(text);u.lang="uz-UZ";
+    const v=speechSynthesis.getVoices().find(x=>x.lang&&x.lang.toLowerCase().startsWith("uz"))||speechSynthesis.getVoices().find(x=>x.lang&&x.lang.toLowerCase().startsWith("tr"));
+    if(v)u.voice=v;u.onend=u.onerror=()=>setState("idle","Tayyor");setState("speaking","Gapiryapman…");speechSynthesis.speak(u)}catch(e){setState("idle","Tayyor")}
+}
+async function ask(q){
+  q=q.trim();if(!q||busy)return;busy=true;add("u",q);hist.push({role:"user",content:q});
+  setState("thinking","Oʻylayapman…");
+  const out=add("j","…");
+  try{
+    const resp=await fetch("/api/chat",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({messages:hist})});
+    if(!resp.ok)throw new Error("http "+resp.status);
+    const r=await resp.json();
+    const ans=(r.text||"").trim()||"Javob olinmadi.";out.textContent=ans;hist.push({role:"assistant",content:ans});hist=hist.slice(-20);speak(ans);
+  }catch(e){
+    hist.pop();out.textContent="Xatolik yuz berdi. Qayta urinib koʻring.";
+    setState("idle","Tayyor");
+  }
+  busy=false;
+}
+function listen(){
+  if(!SR){setState("idle","Bu brauzerda ovoz kiritish yoʻq. Yozib yuboring.");return}
+  if(listening){rec&&rec.stop();return}
+  try{speechSynthesis.cancel()}catch(e){}
+  rec=new SR();rec.lang="uz-UZ";rec.interimResults=false;rec.maxAlternatives=1;
+  let got="";
+  rec.onstart=()=>{listening=true;setState("listening","Tinglayapman…")};
+  rec.onresult=e=>{got=e.results[0][0].transcript};
+  rec.onerror=e=>{listening=false;setState("idle",e.error==="not-allowed"?"Mikrofonga ruxsat bering yoki yozib yuboring":"Eshitilmadi. Qayta urinib koʻring.")};
+  rec.onend=()=>{listening=false;if(got)ask(got);else if(document.body.dataset.state==="listening")setState("idle","Tayyor")};
+  try{rec.start()}catch(e){setState("idle","Mikrofon ishga tushmadi")}
+}
+$("orb").onclick=listen;
+$("f").onsubmit=e=>{e.preventDefault();const v=$("t").value;$("t").value="";ask(v)};
+$("mute").onclick=()=>{voiceOn=!voiceOn;$("mute").textContent=voiceOn?"Ovoz yoqilgan":"Ovoz oʻchiq";if(!voiceOn)try{speechSynthesis.cancel()}catch(e){}};
+add("j","Salom! Men Jarvisman. Doiraga bosib gapiring yoki pastga yozing.");
+try{Telegram.WebApp.ready();Telegram.WebApp.expand()}catch(e){}
+</script>
+</body>
+</html>
