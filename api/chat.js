@@ -15,15 +15,17 @@ export default async function handler(req, res) {
       method: "POST",
       headers: {
         "content-type": "application/json",
-        "x-api-key": process.env.ANTHROPIC_API_KEY,
+        "x-api-key": (process.env.ANTHROPIC_API_KEY || "").trim(),
         "anthropic-version": "2023-06-01",
       },
       body: JSON.stringify({ model: "claude-haiku-5-5", max_tokens: 400, system: SYS, messages }),
     });
     const d = await r.json();
-    if (!r.ok) return res.status(502).json({ error: "upstream" });
+    if (!r.ok) {
+      return res.status(200).json({ text: "Xato " + r.status + ": " + (d.error?.message || "noma'lum") });
+    }
     res.status(200).json({ text: d.content?.[0]?.text || "" });
   } catch (e) {
-    res.status(500).json({ error: "server" });
+    res.status(200).json({ text: "Server xatosi: " + e.message });
   }
 }
